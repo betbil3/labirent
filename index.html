@@ -1,0 +1,1200 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Akıllı Labirent Yönlendirici - Yapay Zeka Kodlama Oyunu</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Fredoka & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <!-- MediaPipe Hands & Drawing Utils -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            font-family: 'Fredoka', sans-serif;
+            background: radial-gradient(circle at 20% 20%, #1e1b4b 0%, #0f172a 55%, #020617 100%);
+            color: #f8fafc;
+            overflow-x: hidden;
+            user-select: none;
+        }
+        .font-code {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        .space-card {
+            background: rgba(30, 41, 59, 0.72);
+            backdrop-filter: blur(12px);
+            border: 2px solid rgba(99, 102, 241, 0.35);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), inset 0 0 20px rgba(99, 102, 241, 0.1);
+        }
+        .mirror-canvas {
+            transform: scaleX(-1);
+        }
+        /* Özel Kaydırma Çubuğu */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.5);
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(99, 102, 241, 0.5);
+            border-radius: 8px;
+        }
+        @keyframes float {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-4px); }
+        }
+        .animate-float {
+            animation: float 2.5s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between p-3 sm:p-5">
+
+    <!-- ÜST BAR: Başlık, Bölüm Seçimi ve Sağ Üst Kamera + Ses Kontrolleri -->
+    <header class="w-full max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 mb-4">
+        <!-- Logo ve Oyun Adı -->
+        <div class="flex items-center gap-3">
+            <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center shadow-lg shadow-indigo-500/30 text-2xl animate-float">
+                🤖
+            </div>
+            <div>
+                <h1 class="text-xl sm:text-2xl font-bold tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-indigo-300 to-pink-300">
+                    AKILLI LABİRENT YÖNLENDİRİCİ
+                </h1>
+                <p class="text-xs text-indigo-200/80">5. & 6. Sınıf Yapay Zeka ve Algoritma Atölyesi</p>
+            </div>
+        </div>
+
+        <!-- Sağ Üst Kontroller: Ses, Kamera Butonu ve Mini Kamera Önizlemesi -->
+        <div class="flex items-center gap-3">
+            <!-- Ses Aç/Kapat -->
+            <button id="soundToggleBtn" class="space-card hover:bg-indigo-900/50 text-amber-300 px-3.5 py-2.5 rounded-2xl text-sm font-semibold transition flex items-center gap-2 cursor-pointer" title="Sesi Aç / Kapat">
+                <span id="soundIcon" class="text-lg">🔊</span>
+                <span id="soundLabel" class="hidden md:inline">Ses Açık</span>
+            </button>
+
+            <!-- Kamerayı Başlat Butonu -->
+            <button id="cameraToggleBtn" class="bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-bold px-4 py-2.5 rounded-2xl text-sm shadow-lg shadow-emerald-500/25 transition flex items-center gap-2 cursor-pointer">
+                <span class="text-base">📷</span>
+                <span id="camBtnLabel">Kamerayı Başlat</span>
+            </button>
+
+            <!-- Sağ Üst Küçük Şık Kamera Önizleme Penceresi -->
+            <div class="relative w-32 sm:w-40 h-20 sm:h-24 rounded-2xl overflow-hidden bg-slate-950 border-2 border-indigo-400/50 shadow-lg flex items-center justify-center">
+                <video id="webcamVideo" class="hidden" playsinline autoplay muted></video>
+                <canvas id="cameraOverlayCanvas" class="w-full h-full object-cover mirror-canvas"></canvas>
+                
+                <!-- Kamera Kapalı Durumu -->
+                <div id="miniCamPlaceholder" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-900/95 text-center p-1">
+                    <span class="text-lg">✋</span>
+                    <span class="text-[10px] text-slate-400 leading-tight">Kamera Kapalı</span>
+                </div>
+
+                <!-- Algılanan Hareket Etiketi -->
+                <div id="gesturePill" class="absolute bottom-1 left-1 right-1 bg-slate-950/85 text-cyan-300 text-[10px] font-bold text-center py-0.5 px-1 rounded-lg truncate border border-cyan-500/30">
+                    Hazır
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ANA OYUN ALANI -->
+    <main class="w-full max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start my-auto">
+
+        <!-- SOL PANEL: Görev Bilgisi, El Hareketi Rehberi ve Kontroller -->
+        <div class="lg:col-span-3 flex flex-col gap-4 order-2 lg:order-1">
+            <!-- Bölüm ve Puan Kartı -->
+            <div class="space-card rounded-3xl p-4 flex flex-col gap-3">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs uppercase tracking-wider font-bold text-indigo-300">Bölüm Seçimi</span>
+                    <span id="batteryCounter" class="text-xs font-bold bg-amber-500/20 text-amber-300 px-2.5 py-1 rounded-full border border-amber-400/30">
+                        🔋 0 / 0
+                    </span>
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                    <button onclick="loadLevel(0)" id="lvlBtn0" class="level-btn py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white border border-indigo-400 transition cursor-pointer">1. Kolay</button>
+                    <button onclick="loadLevel(1)" id="lvlBtn1" class="level-btn py-2 rounded-xl text-xs font-bold bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition cursor-pointer">2. Orta</button>
+                    <button onclick="loadLevel(2)" id="lvlBtn2" class="level-btn py-2 rounded-xl text-xs font-bold bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition cursor-pointer">3. Uzman</button>
+                </div>
+                <p id="levelMissionText" class="text-xs text-slate-300 bg-slate-900/60 p-2.5 rounded-xl border border-slate-700/60">
+                    Görev: Şirin robotu enerji pillerini toplayarak parlak yıldıza ulaştır!
+                </p>
+            </div>
+
+            <!-- El Hareketleri Rehberi -->
+            <div class="space-card rounded-3xl p-4 flex flex-col gap-2.5">
+                <h2 class="text-sm font-bold text-cyan-300 flex items-center gap-1.5">
+                    <span>🖐️</span> El Hareketi Komutları
+                </h2>
+                <div class="space-y-2 text-xs">
+                    <div class="bg-slate-900/75 p-2.5 rounded-2xl border border-indigo-500/20 flex items-center gap-3">
+                        <span class="text-xl">☝️</span>
+                        <div>
+                            <div class="font-bold text-white">İleri (Yukarı)</div>
+                            <div class="text-slate-400 text-[11px]">Elini üst çizginin yukarısına kaldır</div>
+                        </div>
+                    </div>
+                    <div class="bg-slate-900/75 p-2.5 rounded-2xl border border-indigo-500/20 flex items-center gap-3">
+                        <span class="text-xl">👈👉</span>
+                        <div>
+                            <div class="font-bold text-white">Sola / Sağa Adım</div>
+                            <div class="text-slate-400 text-[11px]">Elini sol veya sağ bölgeye kaydır</div>
+                        </div>
+                    </div>
+                    <div class="bg-slate-900/75 p-2.5 rounded-2xl border border-indigo-500/20 flex items-center gap-3">
+                        <span class="text-xl">👇</span>
+                        <div>
+                            <div class="font-bold text-white">Geri (Aşağı)</div>
+                            <div class="text-slate-400 text-[11px]">Elini alt çizginin altına indir</div>
+                        </div>
+                    </div>
+                    <div class="bg-slate-900/75 p-2.5 rounded-2xl border border-pink-500/30 flex items-center gap-3">
+                        <span class="text-xl">✊ / 👌</span>
+                        <div>
+                            <div class="font-bold text-pink-300">Zıpla (Engel Atla)</div>
+                            <div class="text-slate-400 text-[11px]">Yumruk yap veya baş-işaret parmağını birleştir</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ORTA PANEL: İnteraktif Uzay Labirenti ve Şirin Robot -->
+        <div class="lg:col-span-6 flex flex-col items-center order-1 lg:order-2">
+            <div class="relative w-full max-w-[540px] aspect-square space-card rounded-3xl p-3 flex items-center justify-center">
+                <canvas id="mazeCanvas" class="w-full h-full rounded-2xl bg-[#070b19] block"></canvas>
+
+                <!-- Bölüm Tamamlandı / Başlangıç Bilgi Penceresi -->
+                <div id="mazeModal" class="hidden absolute inset-3 rounded-2xl bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center text-center p-6 z-20 border border-indigo-400/40">
+                    <div id="modalEmoji" class="text-5xl mb-3 animate-bounce">🌟</div>
+                    <h2 id="modalTitle" class="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-amber-300 to-pink-400 mb-2">
+                        HARİKA İŞ ÇIKARDIN!
+                    </h2>
+                    <p id="modalDesc" class="text-sm text-slate-300 mb-5 max-w-sm">
+                        Robot enerji yıldızına başarıyla ulaştı!
+                    </p>
+                    <button id="modalActionBtn" class="bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-400 hover:to-purple-500 text-white font-bold px-7 py-3 rounded-2xl shadow-lg shadow-indigo-500/30 transition transform hover:scale-105 cursor-pointer">
+                        Sonraki Bölüme Geç 🚀
+                    </button>
+                </div>
+            </div>
+
+            <!-- Klavye & Dokunmatik Alternatif Yön Tuşları -->
+            <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <button onclick="handleAction('LEFT')" class="space-card hover:bg-indigo-800/60 active:scale-95 px-4 py-2.5 rounded-2xl font-bold text-cyan-300 text-sm cursor-pointer">◀ Sol</button>
+                <button onclick="handleAction('UP')" class="space-card hover:bg-indigo-800/60 active:scale-95 px-4 py-2.5 rounded-2xl font-bold text-cyan-300 text-sm cursor-pointer">▲ İleri</button>
+                <button onclick="handleAction('DOWN')" class="space-card hover:bg-indigo-800/60 active:scale-95 px-4 py-2.5 rounded-2xl font-bold text-cyan-300 text-sm cursor-pointer">▼ Aşağı</button>
+                <button onclick="handleAction('RIGHT')" class="space-card hover:bg-indigo-800/60 active:scale-95 px-4 py-2.5 rounded-2xl font-bold text-cyan-300 text-sm cursor-pointer">▶ Sağ</button>
+                <button onclick="handleAction('JUMP')" class="bg-gradient-to-r from-pink-500 to-rose-500 hover:from-pink-400 hover:to-rose-400 active:scale-95 px-4 py-2.5 rounded-2xl font-bold text-white text-sm shadow-md shadow-pink-500/20 cursor-pointer">🦘 Zıpla (Boşluk)</button>
+                <button onclick="resetCurrentLevel()" class="space-card hover:bg-slate-700/60 active:scale-95 px-3.5 py-2.5 rounded-2xl font-bold text-amber-300 text-sm cursor-pointer" title="Bölümü Sıfırla">🔄</button>
+            </div>
+        </div>
+
+        <!-- SAĞ PANEL: Canlı Algoritma Akış Listesi -->
+        <div class="lg:col-span-3 flex flex-col gap-4 order-3">
+            <div class="space-card rounded-3xl p-4 flex flex-col h-[430px]">
+                <div class="flex items-center justify-between pb-2.5 mb-2.5 border-b border-indigo-500/25">
+                    <div class="flex items-center gap-2">
+                        <span class="text-lg">📜</span>
+                        <h2 class="text-sm font-bold text-amber-300">Algoritma Akış Listesi</h2>
+                    </div>
+                    <span id="stepCountBadge" class="text-[11px] font-code bg-indigo-950 text-indigo-300 px-2 py-0.5 rounded-lg border border-indigo-500/30">
+                        0 Adım
+                    </span>
+                </div>
+
+                <p class="text-[11px] text-slate-400 mb-2">
+                    Yaptığın her hareket robotun program koduna adım adım eklenir:
+                </p>
+
+                <!-- Adımların Listelendiği Alan -->
+                <div id="algorithmList" class="flex-1 overflow-y-auto space-y-1.5 pr-1 font-code text-xs">
+                    <div class="text-slate-500 italic text-center py-8">
+                        Henüz komut verilmedi.<br>Elini hareket ettir veya ok tuşlarını kullan!
+                    </div>
+                </div>
+
+                <!-- Algoritma Özeti / Temizle -->
+                <div class="pt-2.5 mt-2 border-t border-indigo-500/25 flex items-center justify-between text-[11px] text-slate-400">
+                    <span>Durum: <strong id="robotMoodText" class="text-emerald-400">Mutlu 😊</strong></span>
+                    <button onclick="resetCurrentLevel()" class="text-pink-400 hover:text-pink-300 underline cursor-pointer">Baştan Başla</button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Alt Bilgi Bildirim Kutusu -->
+    <div id="toastBanner" class="fixed bottom-4 left-1/2 -translate-x-1/2 bg-slate-900/95 border border-cyan-400/50 text-cyan-200 px-5 py-2.5 rounded-2xl shadow-2xl text-xs sm:text-sm font-medium opacity-0 pointer-events-none transition-opacity duration-300 z-50"></div>
+
+    <script>
+        // =========================================================================
+        // 1. WEB AUDIO API İLE NEŞELİ ROBOT SES EFEKTLERİ
+        // =========================================================================
+        let soundEnabled = true;
+        let audioCtx = null;
+
+        function ensureAudio() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playRobotSound(type) {
+            if (!soundEnabled) return;
+            try {
+                ensureAudio();
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                if (type === 'step') {
+                    // Neşeli minik robot adım bip sesi
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(420, now);
+                    osc.frequency.exponentialRampToValueAtTime(620, now + 0.09);
+                    gain.gain.setValueAtTime(0.14, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+                    osc.start(now);
+                    osc.stop(now + 0.1);
+                } else if (type === 'jump') {
+                    // Zıplama yay sesi ("boing!")
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(240, now);
+                    osc.frequency.exponentialRampToValueAtTime(780, now + 0.25);
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.27);
+                    osc.start(now);
+                    osc.stop(now + 0.27);
+                } else if (type === 'battery') {
+                    // Enerji pili toplama melodisi
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(587.33, now); // D5
+                    osc.frequency.setValueAtTime(880, now + 0.08); // A5
+                    gain.gain.setValueAtTime(0.16, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+                    osc.start(now);
+                    osc.stop(now + 0.22);
+                } else if (type === 'bump') {
+                    // Engele çarpma uyarısı
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(170, now);
+                    osc.frequency.linearRampToValueAtTime(110, now + 0.2);
+                    gain.gain.setValueAtTime(0.15, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+                    osc.start(now);
+                    osc.stop(now + 0.22);
+                } else if (type === 'win') {
+                    // Hedefe ulaşınca çalan kutlama melodisi
+                    const notes = [523.25, 659.25, 783.99, 1046.50]; // Do-Mi-Sol-Do
+                    notes.forEach((freq, idx) => {
+                        const o = audioCtx.createOscillator();
+                        const g = audioCtx.createGain();
+                        o.type = 'triangle';
+                        o.connect(g);
+                        g.connect(audioCtx.destination);
+                        const startT = now + idx * 0.11;
+                        o.frequency.setValueAtTime(freq, startT);
+                        g.gain.setValueAtTime(0.18, startT);
+                        g.gain.exponentialRampToValueAtTime(0.001, startT + 0.25);
+                        o.start(startT);
+                        o.stop(startT + 0.26);
+                    });
+                }
+            } catch (err) {
+                // Tarayıcı ses politikası engellerse sessizce geç
+            }
+        }
+
+        // =========================================================================
+        // 2. LABİRENT BÖLÜMLERİ (KOLAYDAN ZORA 3 FARKLI HARİTA)
+        // =========================================================================
+        // 0: Boş Yol, 1: Duvar (Enerji Bariyeri), 2: Zıplanabilir Çukur/Lazer Engeli, 3: Enerji Pili, 4: Hedef Yıldız
+        const LEVELS = [
+            {
+                name: "1. Uzay İstasyonu Girişi",
+                mission: "Görev: Düz yolları ve tek engeli aşarak enerji pillerini topla ve yıldıza ulaş!",
+                start: { x: 1, y: 6 },
+                grid: [
+                    [1, 1, 1, 1, 1, 1, 1, 1],
+                    [1, 0, 0, 3, 0, 0, 4, 1],
+                    [1, 0, 1, 1, 1, 1, 0, 1],
+                    [1, 0, 0, 2, 0, 0, 0, 1],
+                    [1, 1, 1, 1, 1, 1, 0, 1],
+                    [1, 3, 0, 0, 0, 0, 0, 1],
+                    [1, 0, 1, 1, 1, 1, 1, 1],
+                    [1, 1, 1, 1, 1, 1, 1, 1]
+                ]
+            },
+            {
+                name: "2. Lazer Çukurları Koridoru",
+                mission: "Görev: Çukurların önünde durup Zıpla (✊ / 👌 / Boşluk) hareketiyle üzerinden atla!",
+                start: { x: 1, y: 6 },
+                grid: [
+                    [1, 1, 1, 1, 1, 1, 1, 1],
+                    [1, 4, 0, 2, 0, 3, 0, 1],
+                    [1, 1, 1, 1, 1, 1, 0, 1],
+                    [1, 3, 0, 0, 0, 2, 0, 1],
+                    [1, 0, 1, 1, 1, 1, 1, 1],
+                    [1, 0, 0, 2, 0, 3, 0, 1],
+                    [1, 0, 1, 1, 1, 1, 0, 1],
+                    [1, 1, 1, 1, 1, 1, 1, 1]
+                ]
+            },
+            {
+                name: "3. Kuantum Algoritma Labirenti",
+                mission: "Görev: Doğru rotayı planla, tüm enerji pillerini topla ve büyük yıldıza ulaş!",
+                start: { x: 1, y: 6 },
+                grid: [
+                    [1, 1, 1, 1, 1, 1, 1, 1],
+                    [1, 3, 0, 1, 4, 0, 3, 1],
+                    [1, 2, 1, 1, 1, 2, 0, 1],
+                    [1, 0, 0, 3, 0, 0, 0, 1],
+                    [1, 1, 2, 1, 1, 1, 0, 1],
+                    [1, 0, 0, 0, 2, 0, 0, 1],
+                    [1, 0, 1, 1, 1, 1, 3, 1],
+                    [1, 1, 1, 1, 1, 1, 1, 1]
+                ]
+            }
+        ];
+
+        // =========================================================================
+        // 3. OYUN DURUMU VE ŞİRİN ROBOT DEĞİŞKENLERİ
+        // =========================================================================
+        const mazeCanvas = document.getElementById('mazeCanvas');
+        const ctx = mazeCanvas.getContext('2d');
+
+        let currentLevelIdx = 0;
+        let grid = [];
+        let robot = {
+            x: 1,
+            y: 6,
+            renderX: 1,
+            renderY: 6,
+            dir: 'UP',      // 'UP', 'DOWN', 'LEFT', 'RIGHT'
+            mood: 'happy',  // 'happy', 'surprised', 'joy'
+            jumpOffset: 0,
+            isJumping: false,
+            trail: []       // Arkasında bıraktığı minik ışık izi
+        };
+
+        let collectedBatteries = 0;
+        let totalBatteries = 0;
+        let algorithmSteps = [];
+        let levelCompleted = false;
+        let moodTimer = null;
+        let animTime = 0;
+
+        function showToast(text) {
+            const banner = document.getElementById('toastBanner');
+            banner.textContent = text;
+            banner.style.opacity = '1';
+            clearTimeout(banner._t);
+            banner._t = setTimeout(() => {
+                banner.style.opacity = '0';
+            }, 3000);
+        }
+
+        function setRobotMood(mood, labelText) {
+            robot.mood = mood;
+            document.getElementById('robotMoodText').textContent = labelText;
+            clearTimeout(moodTimer);
+            if (mood !== 'happy' && !levelCompleted) {
+                moodTimer = setTimeout(() => {
+                    robot.mood = 'happy';
+                    document.getElementById('robotMoodText').textContent = 'Mutlu 😊';
+                }, 1200);
+            }
+        }
+
+        function loadLevel(idx) {
+            currentLevelIdx = idx;
+            levelCompleted = false;
+            document.getElementById('mazeModal').classList.add('hidden');
+
+            // Bölüm butonlarını güncelle
+            document.querySelectorAll('.level-btn').forEach((btn, i) => {
+                if (i === idx) {
+                    btn.className = "level-btn py-2 rounded-xl text-xs font-bold bg-indigo-600 text-white border border-indigo-400 transition cursor-pointer";
+                } else {
+                    btn.className = "level-btn py-2 rounded-xl text-xs font-bold bg-slate-800/80 text-slate-300 border border-slate-700 hover:bg-slate-700 transition cursor-pointer";
+                }
+            });
+
+            const levelData = LEVELS[idx];
+            document.getElementById('levelMissionText').textContent = levelData.mission;
+
+            // Haritayı derin kopyala ve pilleri say
+            totalBatteries = 0;
+            collectedBatteries = 0;
+            grid = levelData.grid.map(row => row.map(cell => {
+                if (cell === 3) totalBatteries++;
+                return cell;
+            }));
+
+            robot = {
+                x: levelData.start.x,
+                y: levelData.start.y,
+                renderX: levelData.start.x,
+                renderY: levelData.start.y,
+                dir: 'UP',
+                mood: 'happy',
+                jumpOffset: 0,
+                isJumping: false,
+                trail: [{ x: levelData.start.x, y: levelData.start.y, alpha: 1 }]
+            };
+
+            algorithmSteps = [];
+            updateBatteryUI();
+            renderAlgorithmList();
+            setRobotMood('happy', 'Mutlu 😊');
+        }
+
+        function resetCurrentLevel() {
+            loadLevel(currentLevelIdx);
+            playRobotSound('step');
+        }
+
+        function updateBatteryUI() {
+            document.getElementById('batteryCounter').textContent = `🔋 ${collectedBatteries} / ${totalBatteries}`;
+        }
+
+        function addAlgorithmStep(label, icon, colorClass) {
+            algorithmSteps.push({ label, icon, colorClass });
+            renderAlgorithmList();
+        }
+
+        function renderAlgorithmList() {
+            const listEl = document.getElementById('algorithmList');
+            const badgeEl = document.getElementById('stepCountBadge');
+            badgeEl.textContent = `${algorithmSteps.length} Adım`;
+
+            if (algorithmSteps.length === 0) {
+                listEl.innerHTML = `
+                    <div class="text-slate-500 italic text-center py-8">
+                        Henüz komut verilmedi.<br>Elini hareket ettir veya ok tuşlarını kullan!
+                    </div>`;
+                return;
+            }
+
+            listEl.innerHTML = algorithmSteps.map((step, index) => `
+                <div class="flex items-center justify-between bg-slate-900/90 px-3 py-2 rounded-xl border border-slate-800">
+                    <div class="flex items-center gap-2">
+                        <span class="text-slate-500 font-bold">${index + 1}.</span>
+                        <span>${step.icon}</span>
+                        <span class="${step.colorClass} font-bold">${step.label}</span>
+                    </div>
+                    <span class="text-[10px] text-slate-600">OK</span>
+                </div>
+            `).join('');
+
+            listEl.scrollTop = listEl.scrollHeight;
+        }
+
+        // =========================================================================
+        // 4. ROBOT HAREKET VE ZIPLAMA MANTIĞI
+        // =========================================================================
+        function handleAction(action) {
+            if (levelCompleted) return;
+
+            const dirVectors = {
+                UP: { dx: 0, dy: -1, label: 'İleri Git', icon: '⬆️', color: 'text-cyan-300' },
+                DOWN: { dx: 0, dy: 1, label: 'Geri Git', icon: '⬇️', color: 'text-cyan-300' },
+                LEFT: { dx: -1, dy: 0, label: 'Sola Git', icon: '⬅️', color: 'text-indigo-300' },
+                RIGHT: { dx: 1, dy: 0, label: 'Sağa Git', icon: '➡️', color: 'text-indigo-300' }
+            };
+
+            if (action === 'JUMP') {
+                // Robotun baktığı yöndeki 1. ve 2. kareyi kontrol et
+                const vec = dirVectors[robot.dir];
+                const midX = robot.x + vec.dx;
+                const midY = robot.y + vec.dy;
+                const landX = robot.x + vec.dx * 2;
+                const landY = robot.y + vec.dy * 2;
+
+                const midCell = grid[midY]?.[midX];
+                const landCell = grid[landY]?.[landX];
+
+                // Önünde çukur (2) varsa ve iniş karesi duvar (1) veya çukur (2) değilse üzerinden atla!
+                if (midCell === 2 && landCell !== undefined && landCell !== 1 && landCell !== 2) {
+                    robot.x = landX;
+                    robot.y = landY;
+                    triggerJumpAnimation();
+                    playRobotSound('jump');
+                    setRobotMood('joy', 'Sevinçli 🤩');
+                    addAlgorithmStep('Zıpla (Engel Aşıldı)', '🦘', 'text-pink-400');
+                    addTrailPoint(robot.x, robot.y);
+                    checkCellEvents();
+                } else {
+                    // Önünde çukur yoksa yerinde neşeyle zıpla veya duvar uyarısı ver
+                    triggerJumpAnimation();
+                    playRobotSound('jump');
+                    setRobotMood('surprised', 'Şaşkın 😮');
+                    addAlgorithmStep('Zıpla', '🦘', 'text-pink-300');
+                    showToast("İpucu: Çukurun hemen önünde durup zıplarsan üzerinden atlarsın!");
+                }
+                return;
+            }
+
+            const move = dirVectors[action];
+            if (!move) return;
+
+            robot.dir = action;
+            const targetX = robot.x + move.dx;
+            const targetY = robot.y + move.dy;
+            const targetCell = grid[targetY]?.[targetX];
+
+            if (targetCell === undefined || targetCell === 1) {
+                // Duvara çarptı
+                playRobotSound('bump');
+                setRobotMood('surprised', 'Şaşkın 😮');
+                showToast("Dikkat! Önünde enerji duvarı var.");
+                return;
+            }
+
+            if (targetCell === 2) {
+                // Çukura adım atmaya çalıştı
+                playRobotSound('bump');
+                setRobotMood('surprised', 'Dikkat Çukur! 😮');
+                showToast("Önünde lazer çukuru var! Yumruk (✊) veya Boşluk ile Zıpla!");
+                return;
+            }
+
+            // Geçerli adım
+            robot.x = targetX;
+            robot.y = targetY;
+            playRobotSound('step');
+            setRobotMood('happy', 'Mutlu 😊');
+            addAlgorithmStep(move.label, move.icon, move.color);
+            addTrailPoint(robot.x, robot.y);
+            checkCellEvents();
+        }
+
+        function triggerJumpAnimation() {
+            robot.isJumping = true;
+            let progress = 0;
+            const jumpInterval = setInterval(() => {
+                progress += 0.12;
+                robot.jumpOffset = Math.sin(progress * Math.PI) * 26;
+                if (progress >= 1) {
+                    robot.jumpOffset = 0;
+                    robot.isJumping = false;
+                    clearInterval(jumpInterval);
+                }
+            }, 20);
+        }
+
+        function addTrailPoint(x, y) {
+            robot.trail.push({ x, y, alpha: 1.0 });
+            if (robot.trail.length > 8) {
+                robot.trail.shift();
+            }
+        }
+
+        function checkCellEvents() {
+            const cell = grid[robot.y][robot.x];
+
+            // Enerji Pili Toplama
+            if (cell === 3) {
+                grid[robot.y][robot.x] = 0;
+                collectedBatteries++;
+                updateBatteryUI();
+                playRobotSound('battery');
+                setRobotMood('joy', 'Enerji Doldu! 🤩');
+                showToast("Harika! Enerji pili toplandı 🔋");
+            }
+
+            // Hedef Yıldıza Ulaşma
+            if (cell === 4) {
+                levelCompleted = true;
+                playRobotSound('win');
+                setRobotMood('joy', 'Başardı! 🥳');
+                showLevelCompleteModal();
+            }
+        }
+
+        function showLevelCompleteModal() {
+            const modal = document.getElementById('mazeModal');
+            const title = document.getElementById('modalTitle');
+            const desc = document.getElementById('modalDesc');
+            const btn = document.getElementById('modalActionBtn');
+
+            modal.classList.remove('hidden');
+
+            if (currentLevelIdx < LEVELS.length - 1) {
+                title.textContent = `${LEVELS[currentLevelIdx].name} TAMAMLANDI!`;
+                desc.textContent = `Toplam ${algorithmSteps.length} adımda hedefe ulaştın ve ${collectedBatteries}/${totalBatteries} pil topladın!`;
+                btn.textContent = "Sonraki Bölüme Geç 🚀";
+                btn.onclick = () => loadLevel(currentLevelIdx + 1);
+            } else {
+                title.textContent = "TÜM BÖLÜMLERİ BİTİRDİN! 🏆";
+                desc.textContent = "Tebrikler! Yapay zeka el hareketleriyle tüm algoritmaları başarıyla tamamladın!";
+                btn.textContent = "1. Bölümden Tekrar Oyna 🔄";
+                btn.onclick = () => loadLevel(0);
+            }
+        }
+
+        // =========================================================================
+        // 5. LABİRENT VE ŞİRİN ROBOT ÇİZİM MOTORU (CANVAS)
+        // =========================================================================
+        function resizeMazeCanvas() {
+            const rect = mazeCanvas.parentElement.getBoundingClientRect();
+            const size = Math.floor(Math.min(rect.width - 24, 516));
+            mazeCanvas.width = size;
+            mazeCanvas.height = size;
+        }
+        window.addEventListener('resize', resizeMazeCanvas);
+
+        function drawGameLoop(timestamp) {
+            animTime = timestamp * 0.004;
+            const W = mazeCanvas.width;
+            const H = mazeCanvas.height;
+            const rows = grid.length;
+            const cols = grid[0].length;
+            const cellSize = W / cols;
+
+            // Arka plan uzay ızgarası
+            ctx.fillStyle = '#070b19';
+            ctx.fillRect(0, 0, W, H);
+
+            // Harita Karelerini Çiz
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const x = c * cellSize;
+                    const y = r * cellSize;
+                    const val = grid[r][c];
+
+                    // Zemin karesi
+                    ctx.fillStyle = (r + c) % 2 === 0 ? '#0f172a' : '#131c33';
+                    ctx.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+
+                    if (val === 1) {
+                        // Duvar (Mor-Mavi Neon Uzay Bloğu)
+                        const grad = ctx.createLinearGradient(x, y, x + cellSize, y + cellSize);
+                        grad.addColorStop(0, '#312e81');
+                        grad.addColorStop(1, '#1e1b4b');
+                        ctx.fillStyle = grad;
+                        ctx.beginPath();
+                        ctx.roundRect(x + 3, y + 3, cellSize - 6, cellSize - 6, 10);
+                        ctx.fill();
+
+                        ctx.strokeStyle = '#6366f1';
+                        ctx.lineWidth = 2;
+                        ctx.stroke();
+                    } else if (val === 2) {
+                        // Zıplanacak Lazer Çukuru
+                        ctx.fillStyle = '#1f091d';
+                        ctx.beginPath();
+                        ctx.roundRect(x + 5, y + 5, cellSize - 10, cellSize - 10, 10);
+                        ctx.fill();
+
+                        // Hareketli lazer çizgileri
+                        ctx.strokeStyle = '#f43f5e';
+                        ctx.lineWidth = 2.5;
+                        const wave = Math.sin(animTime * 2) * 3;
+                        ctx.beginPath();
+                        ctx.moveTo(x + 10, y + cellSize * 0.38 + wave);
+                        ctx.lineTo(x + cellSize - 10, y + cellSize * 0.38 - wave);
+                        ctx.moveTo(x + 10, y + cellSize * 0.65 - wave);
+                        ctx.lineTo(x + cellSize - 10, y + cellSize * 0.65 + wave);
+                        ctx.stroke();
+                    } else if (val === 3) {
+                        // Toplanacak Enerji Pili
+                        const bob = Math.sin(animTime * 1.5 + c) * 3;
+                        drawBattery(x + cellSize / 2, y + cellSize / 2 + bob, cellSize * 0.34);
+                    } else if (val === 4) {
+                        // Hedef Enerji Yıldızı
+                        const pulse = 1 + Math.sin(animTime * 2) * 0.08;
+                        drawStar(x + cellSize / 2, y + cellSize / 2, 5, cellSize * 0.36 * pulse, cellSize * 0.17 * pulse);
+                    }
+                }
+            }
+
+            // Robotun arkasındaki minik ışık izini çiz
+            robot.trail.forEach((pt, idx) => {
+                const ratio = (idx + 1) / robot.trail.length;
+                const tx = (pt.x + 0.5) * cellSize;
+                const ty = (pt.y + 0.5) * cellSize;
+                ctx.fillStyle = `rgba(56, 189, 248, ${ratio * 0.32})`;
+                ctx.beginPath();
+                ctx.arc(tx, ty, cellSize * 0.16 * ratio, 0, Math.PI * 2);
+                ctx.fill();
+            });
+
+            // Robotun yumuşak geçişli konumunu güncelle
+            robot.renderX += (robot.x - robot.renderX) * 0.28;
+            robot.renderY += (robot.y - robot.renderY) * 0.28;
+
+            const rx = (robot.renderX + 0.5) * cellSize;
+            const ry = (robot.renderY + 0.5) * cellSize - robot.jumpOffset;
+
+            drawCuteRobot(rx, ry, cellSize * 0.42);
+
+            requestAnimationFrame(drawGameLoop);
+        }
+
+        function drawBattery(cx, cy, r) {
+            ctx.save();
+            ctx.translate(cx, cy);
+            // Pil gövdesi
+            ctx.fillStyle = '#10b981';
+            ctx.strokeStyle = '#a7f3d0';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(-r * 0.65, -r * 0.85, r * 1.3, r * 1.7, 4);
+            ctx.fill();
+            ctx.stroke();
+            // Pil ucu
+            ctx.fillStyle = '#fcd34d';
+            ctx.fillRect(-r * 0.3, -r * 1.15, r * 0.6, r * 0.3);
+            // Şimşek simgesi
+            ctx.fillStyle = '#fef08a';
+            ctx.font = `bold ${Math.floor(r)}px sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('⚡', 0, 1);
+            ctx.restore();
+        }
+
+        function drawStar(cx, cy, spikes, outerRadius, innerRadius) {
+            let rot = Math.PI / 2 * 3;
+            let x = cx;
+            let y = cy;
+            const step = Math.PI / spikes;
+
+            ctx.save();
+            ctx.shadowColor = '#fbbf24';
+            ctx.shadowBlur = 15;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy - outerRadius);
+            for (let i = 0; i < spikes; i++) {
+                x = cx + Math.cos(rot) * outerRadius;
+                y = cy + Math.sin(rot) * outerRadius;
+                ctx.lineTo(x, y);
+                rot += step;
+
+                x = cx + Math.cos(rot) * innerRadius;
+                y = cy + Math.sin(rot) * innerRadius;
+                ctx.lineTo(x, y);
+                rot += step;
+            }
+            ctx.lineTo(cx, cy - outerRadius);
+            ctx.closePath();
+            ctx.fillStyle = '#facc15';
+            ctx.fill();
+            ctx.strokeStyle = '#fef08a';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        function drawCuteRobot(cx, cy, radius) {
+            ctx.save();
+            ctx.translate(cx, cy);
+
+            // Zıplama gölgesi
+            if (robot.jumpOffset > 1) {
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+                ctx.beginPath();
+                ctx.ellipse(0, robot.jumpOffset + radius * 0.85, radius * 0.7, radius * 0.25, 0, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Anten
+            const antennaWiggle = Math.sin(animTime * 2.5) * 3;
+            ctx.strokeStyle = '#94a3b8';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(0, -radius * 0.85);
+            ctx.lineTo(antennaWiggle, -radius * 1.32);
+            ctx.stroke();
+
+            // Anten ucundaki parlayan top
+            ctx.fillStyle = robot.mood === 'joy' ? '#f43f5e' : '#38bdf8';
+            ctx.beginPath();
+            ctx.arc(antennaWiggle, -radius * 1.35, 5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Kulaklar
+            ctx.fillStyle = '#6366f1';
+            ctx.beginPath();
+            ctx.roundRect(-radius * 1.12, -radius * 0.25, radius * 0.25, radius * 0.5, 4);
+            ctx.roundRect(radius * 0.87, -radius * 0.25, radius * 0.25, radius * 0.5, 4);
+            ctx.fill();
+
+            // Robot Kafası (Yuvarlak Beyaz-Mavi Gövde)
+            const headGrad = ctx.createLinearGradient(0, -radius, 0, radius);
+            headGrad.addColorStop(0, '#f8fafc');
+            headGrad.addColorStop(1, '#cbd5e1');
+            ctx.fillStyle = headGrad;
+            ctx.beginPath();
+            ctx.roundRect(-radius * 0.95, -radius * 0.85, radius * 1.9, radius * 1.7, 14);
+            ctx.fill();
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+
+            // Yüz Ekranı (Koyu Lacivert Vizör)
+            ctx.fillStyle = '#0f172a';
+            ctx.beginPath();
+            ctx.roundRect(-radius * 0.72, -radius * 0.55, radius * 1.44, radius * 1.1, 10);
+            ctx.fill();
+
+            // Yön Belirteci (Minik Ok)
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            if (robot.dir === 'UP') {
+                ctx.moveTo(0, -radius * 0.98);
+                ctx.lineTo(-5, -radius * 0.85);
+                ctx.lineTo(5, -radius * 0.85);
+            } else if (robot.dir === 'DOWN') {
+                ctx.moveTo(0, radius * 0.98);
+                ctx.lineTo(-5, radius * 0.85);
+                ctx.lineTo(5, radius * 0.85);
+            } else if (robot.dir === 'LEFT') {
+                ctx.moveTo(-radius * 1.08, 0);
+                ctx.lineTo(-radius * 0.95, -5);
+                ctx.lineTo(-radius * 0.95, 5);
+            } else if (robot.dir === 'RIGHT') {
+                ctx.moveTo(radius * 1.08, 0);
+                ctx.lineTo(radius * 0.95, -5);
+                ctx.lineTo(radius * 0.95, 5);
+            }
+            ctx.fill();
+
+            // Yanak Allıkları (Sevimlilik detayı)
+            ctx.fillStyle = 'rgba(244, 114, 182, 0.55)';
+            ctx.beginPath();
+            ctx.arc(-radius * 0.45, radius * 0.2, 4.5, 0, Math.PI * 2);
+            ctx.arc(radius * 0.45, radius * 0.2, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Büyük Gözler ve Yüz İfadesi (Mutlu / Şaşkın / Sevinçli)
+            if (robot.mood === 'joy') {
+                // Sevinçli kemer gözler (^ ^)
+                ctx.strokeStyle = '#38bdf8';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(-radius * 0.32, -radius * 0.08, 6, Math.PI, 0);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.arc(radius * 0.32, -radius * 0.08, 6, Math.PI, 0);
+                ctx.stroke();
+
+                // Büyük gülümseme
+                ctx.fillStyle = '#f43f5e';
+                ctx.beginPath();
+                ctx.arc(0, radius * 0.18, 7, 0, Math.PI);
+                ctx.fill();
+            } else if (robot.mood === 'surprised') {
+                // Şaşkın kocaman gözler (O O)
+                ctx.fillStyle = '#38bdf8';
+                ctx.beginPath();
+                ctx.arc(-radius * 0.32, -radius * 0.1, 7.5, 0, Math.PI * 2);
+                ctx.arc(radius * 0.32, -radius * 0.1, 7.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(-radius * 0.35, -radius * 0.14, 2.5, 0, Math.PI * 2);
+                ctx.arc(radius * 0.29, -radius * 0.14, 2.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Şaşkın ağız (o)
+                ctx.strokeStyle = '#fbbf24';
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.arc(0, radius * 0.24, 4.5, 0, Math.PI * 2);
+                ctx.stroke();
+            } else {
+                // Mutlu büyük parlayan gözler
+                ctx.fillStyle = '#38bdf8';
+                ctx.beginPath();
+                ctx.arc(-radius * 0.32, -radius * 0.1, 6.5, 0, Math.PI * 2);
+                ctx.arc(radius * 0.32, -radius * 0.1, 6.5, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Göz içi parlama
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(-radius * 0.35, -radius * 0.14, 2.3, 0, Math.PI * 2);
+                ctx.arc(radius * 0.29, -radius * 0.14, 2.3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Tatlı tebessüm
+                ctx.strokeStyle = '#38bdf8';
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.arc(0, radius * 0.16, 6, 0.15 * Math.PI, 0.85 * Math.PI);
+                ctx.stroke();
+            }
+
+            ctx.restore();
+        }
+
+        // =========================================================================
+        // 6. MEDIAPIPE HANDS KAMERA & EL HAREKETİ ALGILAMA
+        // =========================================================================
+        const videoEl = document.getElementById('webcamVideo');
+        const camCanvas = document.getElementById('cameraOverlayCanvas');
+        const camCtx = camCanvas.getContext('2d');
+        const gesturePill = document.getElementById('gesturePill');
+
+        let handsModel = null;
+        let isCameraRunning = false;
+        let mediaStream = null;
+        let rafCamId = null;
+
+        let lastStepTimestamp = 0;
+        let wasJumpGesture = false;
+
+        function onHandResults(results) {
+            if (!isCameraRunning) return;
+
+            camCanvas.width = videoEl.videoWidth || 320;
+            camCanvas.height = videoEl.videoHeight || 240;
+
+            const w = camCanvas.width;
+            const h = camCanvas.height;
+
+            camCtx.save();
+            camCtx.clearRect(0, 0, w, h);
+            if (results.image) {
+                camCtx.drawImage(results.image, 0, 0, w, h);
+            }
+
+            // Kılavuz Bölgeleri Çiz (Sol / Sağ / Üst / Alt)
+            camCtx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+            camCtx.lineWidth = 2;
+            camCtx.setLineDash([5, 5]);
+            camCtx.beginPath();
+            // Dikey çizgiler
+            camCtx.moveTo(w * 0.35, 0);
+            camCtx.lineTo(w * 0.35, h);
+            camCtx.moveTo(w * 0.65, 0);
+            camCtx.lineTo(w * 0.65, h);
+            // Yatay çizgiler
+            camCtx.moveTo(0, h * 0.32);
+            camCtx.lineTo(w, h * 0.32);
+            camCtx.moveTo(0, h * 0.72);
+            camCtx.lineTo(w, h * 0.72);
+            camCtx.stroke();
+            camCtx.setLineDash([]);
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const lm = results.multiHandLandmarks[0];
+                if (window.drawConnectors && window.HAND_CONNECTIONS) {
+                    drawConnectors(camCtx, lm, HAND_CONNECTIONS, { color: '#38bdf8', lineWidth: 2 });
+                }
+                if (window.drawLandmarks) {
+                    drawLandmarks(camCtx, lm, { color: '#f43f5e', lineWidth: 1, radius: 3 });
+                }
+                interpretHandGesture(lm);
+            } else {
+                wasJumpGesture = false;
+                gesturePill.textContent = "El Bekleniyor ✋";
+            }
+
+            camCtx.restore();
+        }
+
+        function interpretHandGesture(lm) {
+            const now = Date.now();
+            const thumbTip = lm[4];
+            const indexTip = lm[8];
+            const indexPip = lm[6];
+            const middleTip = lm[12];
+            const middlePip = lm[10];
+            const ringTip = lm[16];
+            const ringPip = lm[14];
+            const pinkyTip = lm[20];
+            const pinkyPip = lm[18];
+            const palmCenter = lm[9];
+
+            // Yumruk (✊) kontrolü
+            const isFist = (indexTip.y > indexPip.y) &&
+                           (middleTip.y > middlePip.y) &&
+                           (ringTip.y > ringPip.y) &&
+                           (pinkyTip.y > pinkyPip.y);
+
+            // Başparmak + İşaret parmağı birleşimi (👌) kontrolü
+            const pinchDistance = Math.hypot(thumbTip.x - indexTip.x, thumbTip.y - indexTip.y);
+            const isPinch = pinchDistance < 0.065;
+
+            if (isFist || isPinch) {
+                gesturePill.textContent = "🦘 Zıpla!";
+                if (!wasJumpGesture && (now - lastStepTimestamp > 450)) {
+                    handleAction('JUMP');
+                    lastStepTimestamp = now;
+                }
+                wasJumpGesture = true;
+                return;
+            }
+            wasJumpGesture = false;
+
+            // Konum tabanlı yön kontrolü (Ayna görüntüsüne göre)
+            const hx = palmCenter.x;
+            const hy = palmCenter.y;
+
+            if (hy < 0.32) {
+                gesturePill.textContent = "⬆️ İleri";
+                if (now - lastStepTimestamp > 480) {
+                    handleAction('UP');
+                    lastStepTimestamp = now;
+                }
+            } else if (hy > 0.72) {
+                gesturePill.textContent = "⬇️ Aşağı";
+                if (now - lastStepTimestamp > 480) {
+                    handleAction('DOWN');
+                    lastStepTimestamp = now;
+                }
+            } else if (hx > 0.65) {
+                gesturePill.textContent = "⬅️ Sol";
+                if (now - lastStepTimestamp > 480) {
+                    handleAction('LEFT');
+                    lastStepTimestamp = now;
+                }
+            } else if (hx < 0.35) {
+                gesturePill.textContent = "➡️ Sağ";
+                if (now - lastStepTimestamp > 480) {
+                    handleAction('RIGHT');
+                    lastStepTimestamp = now;
+                }
+            } else {
+                gesturePill.textContent = "🎯 Merkez (Bekle)";
+            }
+        }
+
+        async function cameraFrameLoop() {
+            if (!isCameraRunning) return;
+            if (videoEl.readyState >= 2 && handsModel) {
+                try {
+                    await handsModel.send({ image: videoEl });
+                } catch (e) {}
+            }
+            rafCamId = requestAnimationFrame(cameraFrameLoop);
+        }
+
+        async function toggleCamera() {
+            const btnLabel = document.getElementById('camBtnLabel');
+            const placeholder = document.getElementById('miniCamPlaceholder');
+
+            if (isCameraRunning) {
+                isCameraRunning = false;
+                if (rafCamId) cancelAnimationFrame(rafCamId);
+                if (mediaStream) {
+                    mediaStream.getTracks().forEach(t => t.stop());
+                    mediaStream = null;
+                }
+                videoEl.srcObject = null;
+                btnLabel.textContent = "Kamerayı Başlat";
+                placeholder.classList.remove('hidden');
+                gesturePill.textContent = "Kapalı";
+                showToast("Kamera kapatıldı.");
+                return;
+            }
+
+            try {
+                if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                    throw new Error("Kamera desteklenmiyor.");
+                }
+
+                gesturePill.textContent = "İzin Bekleniyor...";
+                mediaStream = await navigator.mediaDevices.getUserMedia({
+                    video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: "user" },
+                    audio: false
+                });
+
+                videoEl.srcObject = mediaStream;
+                await videoEl.play();
+
+                if (!handsModel) {
+                    if (!window.Hands) throw new Error("MediaPipe yüklenemedi.");
+                    handsModel = new Hands({
+                        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+                    });
+                    handsModel.setOptions({
+                        maxNumHands: 1,
+                        modelComplexity: 1,
+                        minDetectionConfidence: 0.65,
+                        minTrackingConfidence: 0.65
+                    });
+                    handsModel.onResults(onHandResults);
+                }
+
+                isCameraRunning = true;
+                placeholder.classList.add('hidden');
+                btnLabel.textContent = "Kamerayı Durdur";
+                gesturePill.textContent = "El Göster ✋";
+                ensureAudio();
+                showToast("Kamera aktif! El hareketlerinle robotu yönlendirebilirsin.");
+                cameraFrameLoop();
+            } catch (err) {
+                console.error(err);
+                placeholder.classList.remove('hidden');
+                gesturePill.textContent = "Kamera Yok";
+                showToast("Kameraya erişilemedi. Klavye ok tuşları ve Boşluk ile oynayabilirsin!");
+            }
+        }
+
+        // =========================================================================
+        // 7. KLAVYE VE BUTON ETKİLEŞİMLERİ
+        // =========================================================================
+        document.addEventListener('keydown', (e) => {
+            if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+                e.preventDefault();
+            }
+            switch (e.code) {
+                case 'ArrowUp':
+                case 'KeyW':
+                    handleAction('UP');
+                    break;
+                case 'ArrowDown':
+                case 'KeyS':
+                    handleAction('DOWN');
+                    break;
+                case 'ArrowLeft':
+                case 'KeyA':
+                    handleAction('LEFT');
+                    break;
+                case 'ArrowRight':
+                case 'KeyD':
+                    handleAction('RIGHT');
+                    break;
+                case 'Space':
+                    handleAction('JUMP');
+                    break;
+            }
+        });
+
+        document.getElementById('cameraToggleBtn').addEventListener('click', toggleCamera);
+
+        document.getElementById('soundToggleBtn').addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            document.getElementById('soundIcon').textContent = soundEnabled ? '🔊' : '🔇';
+            document.getElementById('soundLabel').textContent = soundEnabled ? 'Ses Açık' : 'Ses Kapalı';
+            if (soundEnabled) {
+                ensureAudio();
+                playRobotSound('step');
+            }
+        });
+
+        // Sayfa Yüklenince Başlat
+        window.onload = () => {
+            resizeMazeCanvas();
+            loadLevel(0);
+            requestAnimationFrame(drawGameLoop);
+        };
+    </script>
+</body>
+</html>
